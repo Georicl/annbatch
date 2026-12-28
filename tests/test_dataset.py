@@ -301,7 +301,9 @@ def test_use_collection_twice(simple_collection: tuple[ad.AnnData, DatasetCollec
         ds.use_collection(simple_collection[1], load_adata=load_x_obs_var)
 
 
-def test_multiple_outputs(simple_collection: tuple[ad.AnnData, DatasetCollection], request: pytest.FixtureRequest):
+def test_multiple_outputs(
+    simple_collection: tuple[ad.AnnData, DatasetCollection], request: pytest.FixtureRequest, csr_type
+):
     adata = simple_collection[0]
     ds = Loader(
         chunk_size=10, preload_nchunks=4, batch_size=20, preload_to_gpu=False, to=None, return_index=True
@@ -314,7 +316,7 @@ def test_multiple_outputs(simple_collection: tuple[ad.AnnData, DatasetCollection
         assert isinstance(batch["X"], np.ndarray)
         np.testing.assert_array_equal(batch["X"], adata.X[index])
     with subtest(msg="layers.sparse"):
-        assert isinstance(batch["layers.sparse"], sp.csr_matrix)
+        assert isinstance(batch["layers.sparse"], csr_type)
         np.testing.assert_array_equal(batch["layers.sparse"].toarray(), adata.layers["sparse"][index].toarray())
     with subtest(msg="obsm.3d"):
         assert isinstance(batch["obsm.3d"], np.ndarray)
@@ -334,7 +336,7 @@ def test_load_all_aligned_backs_arrays_and_skips_the_rest(tmp_path: Path):
         obs=pd.DataFrame({"group": pd.Categorical(["a"] * n_obs)}, index=obs_idx),
         var=pd.DataFrame(index=[f"gene_{i}" for i in range(n_var)]),
         obsm={"arr": np.zeros((n_obs, 3), dtype="f4"), "df": pd.DataFrame({"num": np.arange(n_obs)}, index=obs_idx)},
-        layers={"sparse": sp.random(n_obs, n_var, density=0.3, format="csr", dtype="f4")},
+        layers={"sparse": sp.random_array((n_obs, n_var), density=0.3, format="csr", dtype="f4", rng=0)},
     )
     adata.write_zarr(tmp_path / "adata.zarr")
 
@@ -483,7 +485,7 @@ def _custom_collate_fn(elems):
 
     if isinstance(elems[0]["X"], torch.Tensor):
         x = torch.vstack([v["X"].to_dense() for v in elems])
-    elif isinstance(elems[0]["X"], sp.csr_matrix):
+    elif isinstance(elems[0]["X"], sp.csr_matrix | sp.csr_array):
         x = sp.vstack([v["X"] for v in elems]).toarray()
     else:
         x = np.vstack([v["X"] for v in elems])
@@ -646,7 +648,7 @@ def test_missing_gpu_lib(kwargs: dict):
 )
 def test_no_numba_in_memory_sparse(monkeypatch: pytest.MonkeyPatch):
     loader = Loader(chunk_size=10, preload_nchunks=4, to=None, preload_to_gpu=False)
-    sparse_data = sp.csr_matrix(np.eye(10, dtype=np.float32))
+    sparse_data = sp.eye_array(10, format="csr", dtype=np.float32)
     with pytest.raises(
         ImportError,
         match=r"numba must be installed for in-memory sparse data",
@@ -670,7 +672,7 @@ def test_mismatched_var_raises_error(tmp_path: Path, subtests):
     # Create first anndata with var index gene_0, gene_1, ...
     z1 = zarr.open(tmp_path / "adata1.zarr")
     adata1 = ad.AnnData(
-        X=sp.random(n_obs, n_vars, format="csr", rng=np.random.default_rng()),
+        X=sp.random_array((n_obs, n_vars), format="csr", rng=np.random.default_rng()),
         var=pd.DataFrame(index=[f"gene_{i}" for i in range(n_vars)]),
     )
     write_sharded(z1, adata1)
@@ -682,7 +684,7 @@ def test_mismatched_var_raises_error(tmp_path: Path, subtests):
     # Create second anndata with different var index: different_gene_0, different_gene_1, ...
     z2 = zarr.open(tmp_path / "adata2.zarr")
     adata2 = ad.AnnData(
-        X=sp.random(n_obs, n_vars, format="csr", rng=np.random.default_rng()),
+        X=sp.random_array((n_obs, n_vars), format="csr", rng=np.random.default_rng()),
         var=pd.DataFrame(index=[f"different_gene_{i}" for i in range(n_vars)]),
     )
     write_sharded(z2, adata2)
@@ -732,7 +734,7 @@ def test_preload_dtype(tmp_path: Path, dtype_in: np.dtype, expected: np.dtype):
     z = zarr.open(tmp_path / "foo.zarr")
     write_sharded(
         z,
-        ad.AnnData(X=sp.random(100, 10, dtype=dtype_in, format="csr", rng=np.random.default_rng())),
+        ad.AnnData(X=sp.random_array((100, 10), dtype=dtype_in, format="csr", rng=np.random.default_rng())),
     )
     adata = ad.AnnData(X=ad.io.sparse_dataset(z["X"]))
     loader = Loader(

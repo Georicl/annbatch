@@ -153,6 +153,7 @@ def test_store_zarr_invariants(
 def test_store_creation_default(
     adata_with_h5_path_different_var_space: tuple[ad.AnnData, Path],
     is_collection_h5ad: bool,
+    csr_type,
 ):
     h5_files = sorted(adata_with_h5_path_different_var_space[1].iterdir())
     output_path = (
@@ -170,7 +171,7 @@ def test_store_creation_default(
             [adata_with_h5_path_different_var_space[1] / f for f in h5_files if str(f).endswith(".h5ad")]
         )
     assert isinstance(
-        ad.io.read_elem(next(iter(collection)) if is_zarr else h5py.File(next(output_path.iterdir()))).X, sp.csr_matrix
+        ad.io.read_elem(next(iter(collection)) if is_zarr else h5py.File(next(output_path.iterdir()))).X, csr_type
     )
     assert len(list(iter(collection) if is_zarr else output_path.iterdir())) == 1
     # Test directory structure to make sure nothing extraneous was written
@@ -286,7 +287,7 @@ def _write_groupby_test_adata(
     if label_values is not None:
         obs["label"] = pd.Categorical(label_values, categories=label_categories)
     ad.AnnData(
-        X=sp.csr_matrix(np.eye(n_obs, dtype="f4")),
+        X=sp.eye_array(n_obs, format="csr", dtype="f4"),
         obs=pd.DataFrame(obs, index=[f"cell_{i}" for i in range(n_obs)]),
         var=pd.DataFrame(index=[f"gene_{i}" for i in range(n_obs)]),
     ).write_h5ad(path, compression=None)
@@ -659,10 +660,11 @@ def test_string_size_params_end_to_end(tmp_path: Path, shard_size: int | str, da
     n_obs, n_vars = 500, 20
     rng = np.random.default_rng(42)
     nnz_per_row = 5
-    rows = np.repeat(np.arange(n_obs), nnz_per_row)
-    cols = np.column_stack([rng.choice(n_vars, size=nnz_per_row, replace=False) for _ in range(n_obs)]).T.ravel()
+    # Keep 32-bit indices so the fixture has the same byte budget as the original CSR matrix.
+    rows = np.repeat(np.arange(n_obs, dtype=np.int32), nnz_per_row)
+    cols = np.array([rng.choice(n_vars, size=nnz_per_row, replace=False) for _ in range(n_obs)], dtype=np.int32).ravel()
     data = rng.standard_normal(n_obs * nnz_per_row, dtype=np.float32)
-    X = sp.csr_matrix((data, (rows, cols)), shape=(n_obs, n_vars))
+    X = sp.csr_array((data, (rows, cols)), shape=(n_obs, n_vars))
     obsm = {"embedding": np.random.default_rng(42).standard_normal((n_obs, 10), dtype=np.float32)}
     path = tmp_path / "sparse.h5ad"
     ad.AnnData(X=X, obsm=obsm).write_h5ad(path, compression=None)

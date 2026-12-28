@@ -30,7 +30,7 @@ from annbatch.utils import (
     load_all_aligned,
 )
 
-from .compat import IterableDataset
+from .compat import CupyCSRMatrix, IterableDataset
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -240,17 +240,10 @@ class Loader[
         return self._batch_sampler.n_batches(self.n_obs)
 
     @property
-    def _sp_module(self) -> ModuleType:
+    def _csr_type(self) -> type[sp.csr_matrix | sp.csr_array | CupyCSRMatrix]:
         if self._preload_to_gpu:
-            try:
-                import cupyx.scipy.sparse as cpx  # pragma: no cover
-
-                return cpx
-            except ImportError:
-                raise ImportError(
-                    "Cannot find cupy module even though `preload_to_gpu` argument was set to `True`"
-                ) from None
-        return sp
+            return CupyCSRMatrix
+        return sp.csr_array if ad.settings.use_sparse_array_on_read else sp.csr_matrix
 
     @property
     def _np_module(self) -> ModuleType:
@@ -1059,7 +1052,7 @@ class Loader[
             for ref, ds in fetched_datasets.items():
                 is_sparse = issubclass(self.dataset_types[ref], ad.abc.CSRDataset | sp.csr_matrix | sp.csr_array)
                 if is_sparse:
-                    in_memory_data = self._sp_module.csr_matrix(
+                    in_memory_data = self._csr_type(
                         tuple(self._np_module.asarray(e) for e in ds.elems),
                         shape=ds.shape,
                         dtype=_cupy_dtype(ds.dtype) if self._preload_to_gpu else ds.dtype,

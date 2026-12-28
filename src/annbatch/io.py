@@ -985,15 +985,16 @@ class DatasetCollection:
             desc="Extending dataset collection",
         ):
             adata_dataset = ad.io.read_elem(self._group[dataset])
-            subset_adata = _to_categorical_obs(
-                adata_concat[chunk, :][:, adata_concat.var.index.isin(adata_dataset.var.index)]
+            # Mixing lazy and in-memory sparse inputs makes ad.concat convert the lazy input to a CSR matrix.
+            subset_adata = _persist_adata_in_memory(
+                adata_concat[chunk, adata_concat.var.index.isin(adata_dataset.var.index)].copy()
             )
             adata = ad.concat([adata_dataset, subset_adata], join="outer", merge=merge)
             if shuffle:
                 idxs = rng.permutation(adata.shape[0])
             else:
                 idxs = np.arange(adata.shape[0])
-            adata = _persist_adata_in_memory(adata[idxs, :].copy())
+            adata = adata[idxs, :].copy()
             if groupby is not None:
                 adata = _groupby_adata(adata, groupby=groupby)
             if isinstance(self._group, zarr.Group):

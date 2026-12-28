@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 import subprocess
+from importlib.metadata import version
 from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,7 +13,7 @@ import pandas as pd
 import pytest
 import scipy.sparse as sp
 import zarr
-from scipy.sparse import random as sparse_random
+from packaging.version import Version
 
 from annbatch import write_sharded
 from annbatch.io import DatasetCollection
@@ -41,6 +42,14 @@ def load_x_obs_var(g: zarr.Group) -> ad.AnnData:
     )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def csr_type():
+    """Exercise legacy matrices on SciPy 1 and sparse arrays on SciPy 2, which deprecates matrices."""
+    use_arrays = Version(version("scipy")).major >= 2
+    with ad.settings.override(use_sparse_array_on_read=use_arrays):
+        yield sp.csr_array if use_arrays else sp.csr_matrix
+
+
 @pytest.fixture(params=[False, True], ids=["zarr-python", "zarrs"])
 def use_zarrs(request):
     return request.param
@@ -62,8 +71,8 @@ def adata_with_zarr_path_same_var_space(tmpdir_factory, n_shards: int = 3) -> Ge
                 index=np.arange(n_cells_per_shard).astype(str),
             ),
             layers={
-                "sparse": sp.random(
-                    n_cells_per_shard, feature_dim, format="csr", rng=np.random.default_rng(), dtype="int32"
+                "sparse": sp.random_array(
+                    (n_cells_per_shard, feature_dim), format="csr", rng=np.random.default_rng(), dtype="int32"
                 )
             },
             obsm={"3d": np.random.default_rng().random((n_cells_per_shard, 2, 32, 32))},
@@ -104,7 +113,7 @@ def adata_with_h5_path_different_var_space(
         var_idx = [f"gene_{gene}" for gene in range(n // 2)] + [f"gene_{gene}_{i}" for gene in range(n // 2, n)]
         obs_idx = [f"cell_{j}" for j in np.arange(m).astype(str) + f"-{i}"]
         adata = ad.AnnData(
-            X=sparse_random(m, n, density=0.1, format="csr", dtype="f4"),
+            X=sp.random_array((m, n), density=0.1, format="csr", dtype="f4", rng=np.random.default_rng()),
             obs=pd.DataFrame(
                 {
                     "label": pd.Categorical([str(m), str(m), *(["a"] * (m - 2))]),

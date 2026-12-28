@@ -19,7 +19,9 @@ from .utils import CSRContainer
 
 type BackingArray_T = ad.abc.CSRDataset | ZarrArray | sp.csr_array | sp.csr_matrix | np.ndarray
 type InputInMemoryArray_T = CSRContainer | np.ndarray
-type OutputInMemoryArray_T = sp.csr_matrix | np.ndarray | CupyCSRMatrix | CupyArray | Tensor | JaxArray | JAXCSRMatrix
+type OutputInMemoryArray_T = (
+    sp.csr_matrix | sp.csr_array | np.ndarray | CupyCSRMatrix | CupyArray | Tensor | JaxArray | JAXCSRMatrix
+)
 
 
 class LoadRequest(TypedDict):

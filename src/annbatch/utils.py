@@ -147,7 +147,7 @@ def _to_jax(input: OutputInMemoryArray_T) -> JaxArray | JAXCSRMatrix:
 
     if isinstance(input, CupyArray | np.ndarray):
         return jnp.from_dlpack(input)
-    if isinstance(input, CupyCSRMatrix | sp.sparse.csr_matrix):
+    if isinstance(input, CupyCSRMatrix | sp.sparse.csr_matrix | sp.sparse.csr_array):
         return CSR(
             (
                 jnp.from_dlpack(input.data),
@@ -163,7 +163,7 @@ def _to_torch(input: OutputInMemoryArray_T, preload_to_gpu: bool) -> Tensor:
     """Convert to torch"""
     import torch
 
-    if isinstance(input, sp.sparse.csr_matrix):
+    if isinstance(input, sp.sparse.csr_matrix | sp.sparse.csr_array):
         # TODO: better way to toggle this off for "production" but on for tests?
         with torch.sparse.check_sparse_tensor_invariants(enable=False):
             with warnings.catch_warnings():
